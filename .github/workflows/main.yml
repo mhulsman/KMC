@@ -33,6 +33,11 @@ jobs:
       run: |
         $EXE -k28 -ci1 -jstats.json $KMC_SINGLE_READ 28mers .        
         cmp <(cat stats.json | grep '#Total no. of k-mers' | cut -f 2 -d ':' | cut -f 2 -d ' ' | cut -f 1 -d ',') <(echo "70")
+
+    - name: Explicit Stage 1 reader and splitter counts
+      run: |
+        $EXE -k28 -ci1 -sf12 -sp12 -sr1 -jexplicit-thread-stats.json $KMC_SINGLE_READ explicit-thread-28mers .
+        cmp <(grep '#Total no. of k-mers' explicit-thread-stats.json | cut -f 2 -d ':' | cut -f 2 -d ' ' | cut -f 1 -d ',') <(echo "70")
     
     - name: small k, no counters
       run: |

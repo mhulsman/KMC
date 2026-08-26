@@ -162,6 +162,7 @@ template <unsigned SIZE> void CKMC<SIZE>::SetParamsStage1(const KMC::Stage1Param
 	{
 		Params.n_readers = NORM(stage1Params.GetNReaders(), 1, 32);
 		Params.n_splitters = NORM(stage1Params.GetNSplitters(), 1, 32);
+		Params.n_threads = Params.n_readers + Params.n_splitters;
 	}
 	else
 	{
