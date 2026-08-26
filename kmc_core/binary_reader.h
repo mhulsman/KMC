@@ -19,7 +19,11 @@ Date   : 2024-02-09
 #include "../kmc_api/kmc_file.h"
 #include "critical_error_handler.h"
 #include "bam_utils.h"
+#include <cerrno>
+#include <chrono>
+#include <cstring>
 #include <sys/stat.h>
+#include <thread>
 
 class CBinaryFilesReader
 {
@@ -74,6 +78,44 @@ class CBinaryFilesReader
 
 		// Set mode according to the extension of the file name
 		mode = get_compression_type(file_name);
+	}
+
+	uint64 ReadPart(FILE* f, uchar* part, const string& file_name)
+	{
+		constexpr uint32 max_read_attempts = 5;
+		constexpr uint32 initial_retry_delay_ms = 100;
+
+		for (uint32 attempt = 1; attempt <= max_read_attempts; ++attempt)
+		{
+			errno = 0;
+			uint64 readed = fread(part, 1, part_size, f);
+			if (!ferror(f))
+				return readed;
+
+			const int read_errno = errno;
+			clearerr(f);
+
+			// fread may return valid bytes and set the error indicator at the
+			// same time. Process those bytes before continuing with the file.
+			if (readed)
+				return readed;
+
+			if (attempt < max_read_attempts)
+			{
+				const uint32 retry_delay_ms = initial_retry_delay_ms << (attempt - 1);
+				std::this_thread::sleep_for(std::chrono::milliseconds(retry_delay_ms));
+				continue;
+			}
+
+			std::ostringstream ostr;
+			ostr << "Error while reading file: " << file_name
+				 << " after " << max_read_attempts << " attempts";
+			if (read_errno)
+				ostr << ": " << std::strerror(read_errno);
+			CCriticalErrorHandler::Inst().HandleCriticalError(ostr.str());
+		}
+
+		return 0;
 	}
 
 	uint64_t skipSingleBGZFBlock(uchar* buff)
@@ -414,7 +456,7 @@ public:
 			return;
 		}
 		std::string file_name;
-		vector<tuple<FILE*, CBinaryPackQueue*, CompressionType>> files;
+		vector<tuple<FILE*, CBinaryPackQueue*, CompressionType, string>> files;
 		files.reserve(binary_pack_queues.size());
 		uchar* part = nullptr;
 
@@ -427,9 +469,9 @@ public:
 			CompressionType mode;
 			FILE* f = nullptr;
 			OpenFile(file_name, f, mode);
-			files.push_back(make_tuple(f, q, mode));
+			files.push_back(make_tuple(f, q, mode, file_name));
 			pmm_binary_file_reader->reserve(part);
-			uint64 readed = fread(part, 1, part_size, f);
+			uint64 readed = ReadPart(f, part, file_name);
 			notify_readed(readed);
 			if (!q->push(part, readed, FilePart::Begin, mode))
 			{
@@ -450,7 +492,7 @@ public:
 					continue;
 
 				pmm_binary_file_reader->reserve(part);				
-				uint64 readed = fread(part, 1, part_size, get<0>(f));				
+				uint64 readed = ReadPart(get<0>(f), part, get<3>(f));
 				notify_readed(readed);
 				if (readed == 0) //end of file, need to open next one if exists
 				{
@@ -465,8 +507,9 @@ public:
 					if (input_files_queue->pop(file_name))
 					{
 						OpenFile(file_name, get<0>(f), get<2>(f));
+						get<3>(f) = file_name;
 						pmm_binary_file_reader->reserve(part);
-						readed = fread(part, 1, part_size, get<0>(f));
+						readed = ReadPart(get<0>(f), part, get<3>(f));
 						notify_readed(readed);
 						if (!get<1>(f)->push(part, readed, FilePart::Begin, get<2>(f)))
 						{

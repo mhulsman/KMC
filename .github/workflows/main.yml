@@ -47,6 +47,9 @@ jobs:
         $EXE -v -k5 -fa -ci1 -t1 $DATA_DIR/issue-180/input.fa bug-report.kmc .
         $EXE_DUMP bug-report.kmc issue-180.kmers
         cmp issue-180.kmers $DATA_DIR/issue-180/pattern.dump
+
+    - name: Recover from a transient FASTQ read error
+      run: tests/kmc_CLI/run_fread_error_test.sh
         
   macos-remote:
     name: macOS build (remote)
